@@ -124,9 +124,6 @@ export function createApp() {
 }
 
 // Vercel uses this default export as the Express server.
-// Vercel serverless handler
 const app = createApp();
 
-export default function handler(req, res) {
-  return app(req, res);
-}
+export default app;

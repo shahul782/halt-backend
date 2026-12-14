@@ -23,9 +23,13 @@ export function authRoutes(audience) {
   const id = audience === 'ops' ? { email } : { phone };
 
   // ── OTP (unchanged) ──
+  // r.post('/auth/otp', authLimiter, validate({ body: z.object(id) }), async (req, res) => {
+  //   res.json(await auth.requestOtp({ audience, ...req.valid.body }));
+  // });
+
   r.post('/auth/otp', authLimiter, validate({ body: z.object(id) }), async (req, res) => {
-    res.json(await auth.requestOtp({ audience, ...req.valid.body }));
-  });
+  res.json(await auth.requestOtp({ audience, ...req.valid.body }));
+});
 
   r.post('/auth/verify', authLimiter, validate({ body: z.object({ ...id, code }) }), async (req, res) => {
     res.json(await auth.verifyOtp({ audience, ...req.valid.body }));
