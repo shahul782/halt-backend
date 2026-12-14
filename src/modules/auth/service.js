@@ -267,6 +267,89 @@ const channelOf = (audience) =>
  * Step 1 of login. Sends a one-time code.
  * Ops accounts must already exist and be active.
  */
+// export async function requestOtp({ audience, phone, email }) {
+//   const key = audience === 'ops' ? email : phone;
+
+//   // Limit OTP requests to one per minute.
+//   const recent = await q1(
+//     pool,
+//     `SELECT COUNT(*)::int AS n
+//      FROM otp_codes
+//      WHERE audience = $1
+//        AND channel_key = $2
+//        AND created_at > NOW() - INTERVAL '1 minute'`,
+//     [audience, key],
+//   );
+
+//   if (recent.n >= 1) {
+//     throw tooMany(
+//       'OTP_TOO_FREQUENT',
+//       'Wait a minute before asking for another code',
+//     );
+//   }
+
+//   // Check that the Ops account exists and is active.
+//   if (audience === 'ops') {
+//     const exists = await q1(
+//       pool,
+//       `SELECT id
+//        FROM users
+//        WHERE kind = 'ops'
+//          AND email = $1
+//          AND status = 'active'`,
+//       [email],
+//     );
+
+//     if (!exists) {
+//       return {
+//         expiresInSeconds: env.OTP_TTL_SECONDS,
+//       };
+//     }
+//   }
+
+//   // Generate a six-digit OTP.
+//   const code = String(
+//     crypto.randomInt(100_000, 1_000_000),
+//   );
+
+//   // Development OTP logging and Postman response.
+//   if (env.OTP_DEV_ECHO) {
+//     console.log('[DEV OTP]', {
+//       audience,
+//       key,
+//       otp: code,
+//     });
+//   }
+
+//   // Store only the hashed OTP in the database.
+//   await pool.query(
+//     `INSERT INTO otp_codes
+//        (audience, channel_key, code_hash, expires_at)
+//      VALUES
+//        ($1, $2, $3, NOW() + make_interval(secs => $4))`,
+//     [
+//       audience,
+//       key,
+//       sha256(`${code}:${key}`),
+//       env.OTP_TTL_SECONDS,
+//     ],
+//   );
+
+//   // Send through the existing notifier adapter.
+//   await sendOtp(channelOf(audience), key, code);
+
+//   return {
+//     expiresInSeconds: env.OTP_TTL_SECONDS,
+//     ...(env.OTP_DEV_ECHO ? { devCode: code } : {}),
+//   };
+// }
+
+
+
+/**
+ * Step 1 of login. Sends a one-time code.
+ * Ops accounts must already exist and be active.
+ */
 export async function requestOtp({ audience, phone, email }) {
   const key = audience === 'ops' ? email : phone;
 
@@ -312,8 +395,13 @@ export async function requestOtp({ audience, phone, email }) {
     crypto.randomInt(100_000, 1_000_000),
   );
 
-  // Development OTP logging and Postman response.
-  if (env.OTP_DEV_ECHO) {
+  // Only allow readable OTP storage in development.
+  const exposeOtpForDev =
+    env.OTP_DEV_ECHO === true &&
+    process.env.NODE_ENV !== 'production';
+
+  // Development console logging.
+  if (exposeOtpForDev) {
     console.log('[DEV OTP]', {
       audience,
       key,
@@ -321,16 +409,18 @@ export async function requestOtp({ audience, phone, email }) {
     });
   }
 
-  // Store only the hashed OTP in the database.
+  // Store OTP hash and development OTP separately.
   await pool.query(
     `INSERT INTO otp_codes
-       (audience, channel_key, code_hash, expires_at)
+       (audience, channel_key, code_hash, dev_code, expires_at)
      VALUES
-       ($1, $2, $3, NOW() + make_interval(secs => $4))`,
+       ($1, $2, $3, $4,
+        NOW() + make_interval(secs => $5))`,
     [
       audience,
       key,
       sha256(`${code}:${key}`),
+      exposeOtpForDev ? code : null,
       env.OTP_TTL_SECONDS,
     ],
   );
@@ -338,11 +428,13 @@ export async function requestOtp({ audience, phone, email }) {
   // Send through the existing notifier adapter.
   await sendOtp(channelOf(audience), key, code);
 
+  // Return development OTP for Postman testing.
   return {
     expiresInSeconds: env.OTP_TTL_SECONDS,
-    ...(env.OTP_DEV_ECHO ? { devCode: code } : {}),
+    ...(exposeOtpForDev ? { devCode: code } : {}),
   };
 }
+
 
 /**
  * Creates access and refresh tokens.
