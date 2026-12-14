@@ -49,7 +49,14 @@ const schema = z.object({
   STORAGE_BASE_URL: z.string().default('http://localhost:9000/uploads'),
   CORS_ORIGINS: z.string().default(''),
   OPS_IP_ALLOWLIST: z.string().default(''),
-});
+}).refine(
+    (config) =>
+      config.NODE_ENV !== 'production' || !config.OTP_DEV_ECHO,
+    {
+      message: 'OTP_DEV_ECHO must be false in production',
+      path: ['OTP_DEV_ECHO'],
+    },
+  );
 
 const parsed = schema.safeParse(process.env);
 if (!parsed.success) {
